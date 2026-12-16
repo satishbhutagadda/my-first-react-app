@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -22,7 +22,19 @@ jobs:
           node-version: 26.13.0
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm test -- --watchAll=false
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26.13.0
+          cache: npm
+      - run: npm ci
       - run: npm run build
 
   validate-backend:
