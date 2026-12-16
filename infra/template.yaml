@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Student app - React UI on S3, API Gateway, Lambda and DynamoDB
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Timeout: 10
+    MemorySize: 128
+
+Resources:
+  # ---------- Database ----------
+  StudentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: studentId
+          AttributeType: N
+      KeySchema:
+        - AttributeName: studentId
+          KeyType: HASH
+
+  # Holds one item per counter, used to generate sequential student IDs.
+  CountersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: counterName
+          AttributeType: S
+      KeySchema:
+        - AttributeName: counterName
+          KeyType: HASH
+
+  # ---------- API ----------
+  StudentsApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        # Lets the S3-hosted site call the API from the browser.
+        # Tighten AllowOrigins to your website URL once you know it.
+        AllowOrigins:
+          - '*'
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - content-type
+
+  StudentsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: lambda/
+      Handler: students.handler
+      Environment:
+        Variables:
+          STUDENTS_TABLE: !Ref StudentsTable
+          COUNTERS_TABLE: !Ref CountersTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref StudentsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CountersTable
+      Events:
+        CreateStudent:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StudentsApi
+            Method: POST
+            Path: /students
+        ListStudents:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StudentsApi
+            Method: GET
+            Path: /students
+
+  # ---------- Static website on S3 ----------
+  WebsiteBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      WebsiteConfiguration:
+        IndexDocument: index.html
+        ErrorDocument: index.html
+      # Public read is needed for S3 static website hosting.
+      # This is fine for learning; use CloudFront + Origin Access Control for production.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  WebsiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebsiteBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: PublicReadForWebsite
+            Effect: Allow
+            Principal: '*'
+            Action: s3:GetObject
+            Resource: !Sub '${WebsiteBucket.Arn}/*'
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for REACT_APP_API_URL
+    Value: !Sub 'https://${StudentsApi}.execute-api.${AWS::Region}.amazonaws.com'
+  WebsiteBucketName:
+    Description: Bucket to upload the React build/ folder into
+    Value: !Ref WebsiteBucket
+  WebsiteUrl:
+    Description: Open this in the browser after uploading
+    Value: !GetAtt WebsiteBucket.WebsiteURL
